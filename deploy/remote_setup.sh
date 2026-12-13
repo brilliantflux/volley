@@ -14,7 +14,9 @@ KEY=/root/.ssh/id_$NAME
 GIT_SSH="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 
 id -u "$NAME" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$NAME"
-mkdir -p "$CODE" "$DATA" "$BACKUPS"
+mkdir -p "$CODE" "$DATA"
+# каталог копий создаётся один раз, существующий не трогаем: права и владельцы копий внутри остаются как есть
+[ -d "$BACKUPS" ] || install -d -m 750 -o "$NAME" -g "$NAME" "$BACKUPS"
 install -d -m 750 -o root -g "$NAME" "$ENV_DIR"
 
 if [ -d "$CODE/.git" ]; then
@@ -30,6 +32,13 @@ if [ ! -f "$ENV_FILE" ]; then
     chmod 640 "$ENV_FILE"
 fi
 
+# база, заданная в env, обязана лежать в $DATA: юнит пишет только туда (ProtectSystem=strict), иначе бот упал бы уже после рестарта
+DB_IN_ENV=$(sed -n 's/^VOLLEY_DB=//p' "$ENV_FILE" | tail -n 1)
+if [ -n "$DB_IN_ENV" ] && [ "$DB_IN_ENV" != "$DATA/state.db" ]; then
+    echo "‼ VOLLEY_DB в $ENV_FILE не равен $DATA/state.db: поправь env и запусти деплой снова (сервис не тронут)" >&2
+    exit 1
+fi
+
 if command -v uv >/dev/null 2>&1; then
     [ -d "$CODE/.venv" ] || uv venv "$CODE/.venv" --python 3.12
     uv pip install --python "$CODE/.venv/bin/python" -r "$CODE/requirements.txt"
@@ -39,9 +48,8 @@ else
     "$CODE/.venv/bin/pip" install --quiet -r "$CODE/requirements.txt"
 fi
 
-# код принадлежит root (юниту он нужен только на чтение), писать volley может в данные и копии
-chown -R "$NAME:$NAME" "$DATA" "$BACKUPS"
-chmod 750 "$BACKUPS"
+# код принадлежит root (юниту он нужен только на чтение), писать volley может в данные
+chown -R "$NAME:$NAME" "$DATA"
 install -m 644 "$CODE/deploy/$NAME.service" "/etc/systemd/system/$NAME.service"
 systemctl daemon-reload
 

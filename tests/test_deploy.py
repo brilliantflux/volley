@@ -35,6 +35,19 @@ def test_setup_closes_env_to_other_users_and_keeps_code_owned_by_root():
     assert 'chown -R "$NAME:$NAME" "$CODE"' not in text           # код принадлежит root, как на VPS
 
 
+def test_setup_refuses_env_pointing_the_db_outside_the_data_dir_before_restart():
+    text = (ROOT / "deploy" / "remote_setup.sh").read_text()
+    assert "VOLLEY_DB=" in text and "sed -n" in text                 # читает заданный путь базы из env
+    guard = text.index("exit 1")
+    assert guard < text.index("systemctl daemon-reload") < text.index("systemctl restart")
+
+
+def test_setup_does_not_hand_existing_backups_to_the_service_user():
+    text = (ROOT / "deploy" / "remote_setup.sh").read_text()
+    assert 'chown -R "$NAME:$NAME" "$DATA" "$BACKUPS"' not in text
+    assert 'chown -R "$NAME:$NAME" "$DATA"' in text
+
+
 def test_rights_script_and_readme_point_to_new_paths():
     assert "/etc/volley/env" in (ROOT / "scripts" / "check_rights.sh").read_text()
     assert "/var/lib/volley/state.db" in (ROOT / "scripts" / "check_rights.sh").read_text()
