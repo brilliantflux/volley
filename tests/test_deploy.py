@@ -66,7 +66,8 @@ def test_guard_refuses_old_empty_missing_or_indented_old_database(tmp_path):
 
 def test_guard_runs_before_the_unit_is_installed_and_the_service_restarted():
     text = (ROOT / "deploy" / "remote_setup.sh").read_text()
-    assert text.index("# --- конец проверки VOLLEY_DB ---") < text.index("systemctl daemon-reload") < text.index("systemctl restart")
+    end = text.index("# --- конец проверки VOLLEY_DB ---")
+    assert end < text.index("install -m 644") < text.index("systemctl daemon-reload") < text.index("systemctl restart")
 
 
 def test_setup_does_not_hand_existing_backups_to_the_service_user():
