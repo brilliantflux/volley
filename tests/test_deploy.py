@@ -1,4 +1,5 @@
 """Скрипты выкладки и юнит ссылаются на единую схему путей VPS: код /opt/volley, env /etc/volley/env, данные /var/lib/volley."""
+import re
 import subprocess
 from pathlib import Path
 
@@ -35,16 +36,42 @@ def test_setup_closes_env_to_other_users_and_keeps_code_owned_by_root():
     assert 'chown -R "$NAME:$NAME" "$CODE"' not in text           # код принадлежит root, как на VPS
 
 
-def test_setup_refuses_env_pointing_the_db_outside_the_data_dir_before_restart():
+def guard_block():
     text = (ROOT / "deploy" / "remote_setup.sh").read_text()
-    assert "VOLLEY_DB=" in text and "sed -n" in text                 # читает заданный путь базы из env
-    guard = text.index("exit 1")
-    assert guard < text.index("systemctl daemon-reload") < text.index("systemctl restart")
+    start = text.index("# --- проверка VOLLEY_DB ---")
+    end = text.index("# --- конец проверки VOLLEY_DB ---")
+    return text[start:end]
+
+
+def run_guard(tmp_path, env_text):
+    env = tmp_path / "env"
+    env.write_text(env_text)
+    script = f'set -euo pipefail\nDATA=/var/lib/volley\nENV_FILE={env}\n{guard_block()}\necho passed\n'
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+
+
+def test_guard_passes_only_the_data_dir_database(tmp_path):
+    for ok in ("VOLLEY_DB=/var/lib/volley/state.db\n", 'VOLLEY_DB="/var/lib/volley/state.db"\n',
+               "VOLLEY_BOT_TOKEN=\n  VOLLEY_DB='/var/lib/volley/state.db'\n"):
+        r = run_guard(tmp_path, ok)
+        assert r.returncode == 0 and "passed" in r.stdout, (ok, r.stderr)
+
+
+def test_guard_refuses_old_empty_missing_or_indented_old_database(tmp_path):
+    for bad in ("VOLLEY_DB=/var/volley/state.db\n", "VOLLEY_DB=\n", "VOLLEY_BOT_TOKEN=x\n",
+                "  VOLLEY_DB=/var/volley/state.db\n", 'VOLLEY_DB="/var/volley/state.db"\n'):
+        r = run_guard(tmp_path, bad)
+        assert r.returncode != 0 and "passed" not in r.stdout, bad
+
+
+def test_guard_runs_before_the_unit_is_installed_and_the_service_restarted():
+    text = (ROOT / "deploy" / "remote_setup.sh").read_text()
+    assert text.index("# --- конец проверки VOLLEY_DB ---") < text.index("systemctl daemon-reload") < text.index("systemctl restart")
 
 
 def test_setup_does_not_hand_existing_backups_to_the_service_user():
     text = (ROOT / "deploy" / "remote_setup.sh").read_text()
-    assert 'chown -R "$NAME:$NAME" "$DATA" "$BACKUPS"' not in text
+    assert not re.search(r"chown[^\n]*BACKUPS", text)               # ни рекурсивно, ни отдельной строкой
     assert 'chown -R "$NAME:$NAME" "$DATA"' in text
 
 

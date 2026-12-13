@@ -32,12 +32,15 @@ if [ ! -f "$ENV_FILE" ]; then
     chmod 640 "$ENV_FILE"
 fi
 
-# база, заданная в env, обязана лежать в $DATA: юнит пишет только туда (ProtectSystem=strict), иначе бот упал бы уже после рестарта
-DB_IN_ENV=$(sed -n 's/^VOLLEY_DB=//p' "$ENV_FILE" | tail -n 1)
-if [ -n "$DB_IN_ENV" ] && [ "$DB_IN_ENV" != "$DATA/state.db" ]; then
-    echo "‼ VOLLEY_DB в $ENV_FILE не равен $DATA/state.db: поправь env и запусти деплой снова (сервис не тронут)" >&2
+# --- проверка VOLLEY_DB ---
+# база обязана лежать в $DATA: юнит пишет только туда (ProtectSystem=strict), а без VOLLEY_DB бот берёт базу в домашнем каталоге (ProtectHome).
+# Разбор как у EnvironmentFile: отступ перед именем и кавычки вокруг значения допустимы. Иначе бот упал бы уже после рестарта
+DB_IN_ENV=$(sed -n -E 's/^[[:space:]]*VOLLEY_DB=//p' "$ENV_FILE" | tail -n 1 | sed -E "s/^[[:space:]]*[\"']?//; s/[\"']?[[:space:]]*$//")
+if [ "$DB_IN_ENV" != "$DATA/state.db" ]; then
+    echo "‼ VOLLEY_DB в $ENV_FILE не задан или не равен $DATA/state.db: поправь env и запусти деплой снова (сервис не тронут)" >&2
     exit 1
 fi
+# --- конец проверки VOLLEY_DB ---
 
 if command -v uv >/dev/null 2>&1; then
     [ -d "$CODE/.venv" ] || uv venv "$CODE/.venv" --python 3.12
