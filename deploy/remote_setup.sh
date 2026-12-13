@@ -6,16 +6,16 @@ set -euo pipefail
 NAME=volley
 REPO=${VOLLEY_REPO:-git@github.com:brilliantflux/volley.git}
 CODE=/opt/$NAME
-DATA=/var/$NAME
+DATA=/var/lib/$NAME
+BACKUPS=/var/backups/$NAME
+ENV_DIR=/etc/$NAME
+ENV_FILE=$ENV_DIR/env
 KEY=/root/.ssh/id_$NAME
 GIT_SSH="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
 
 id -u "$NAME" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$NAME"
-mkdir -p "$CODE" "$DATA"
-
-# git отказывается работать в чужом репозитории: код принадлежит volley, git идёт от root
-git config --global --get-all safe.directory 2>/dev/null | grep -qx "$CODE" ||
-    git config --global --add safe.directory "$CODE"
+mkdir -p "$CODE" "$DATA" "$BACKUPS"
+install -d -m 750 -o root -g "$NAME" "$ENV_DIR"
 
 if [ -d "$CODE/.git" ]; then
     GIT_SSH_COMMAND="$GIT_SSH" git -C "$CODE" pull --ff-only
@@ -23,10 +23,11 @@ else
     GIT_SSH_COMMAND="$GIT_SSH" git clone "$REPO" "$CODE"
 fi
 
-# .env создаётся один раз пустым: токен вписывает человек, деплой его не трогает
-if [ ! -f "$CODE/.env" ]; then
-    printf 'VOLLEY_BOT_TOKEN=\nVOLLEY_DB=%s/state.db\nVOLLEY_OWNER_ID=\n' "$DATA" > "$CODE/.env"
-    chmod 600 "$CODE/.env"
+# env создаётся один раз пустым: токен вписывает человек, деплой его не трогает. Читает группа volley (юнит идёт от volley), остальным закрыт
+if [ ! -f "$ENV_FILE" ]; then
+    printf 'VOLLEY_BOT_TOKEN=\nVOLLEY_DB=%s/state.db\nVOLLEY_OWNER_ID=\n' "$DATA" > "$ENV_FILE"
+    chown "root:$NAME" "$ENV_FILE"
+    chmod 640 "$ENV_FILE"
 fi
 
 if command -v uv >/dev/null 2>&1; then
@@ -38,16 +39,18 @@ else
     "$CODE/.venv/bin/pip" install --quiet -r "$CODE/requirements.txt"
 fi
 
-chown -R "$NAME:$NAME" "$CODE" "$DATA"
+# код принадлежит root (юниту он нужен только на чтение), писать volley может в данные и копии
+chown -R "$NAME:$NAME" "$DATA" "$BACKUPS"
+chmod 750 "$BACKUPS"
 install -m 644 "$CODE/deploy/$NAME.service" "/etc/systemd/system/$NAME.service"
 systemctl daemon-reload
 
-if grep -qE '^VOLLEY_BOT_TOKEN=.+' "$CODE/.env"; then
+if grep -qE '^VOLLEY_BOT_TOKEN=.+' "$ENV_FILE"; then
     systemctl enable "$NAME"
     systemctl restart "$NAME"
     sleep 2
     systemctl is-active "$NAME" && echo "✅ $NAME работает"
 else
     systemctl enable "$NAME"
-    echo "⚠️  токен не вписан. Вставь его в $CODE/.env и запусти: systemctl start $NAME"
+    echo "⚠️  токен не вписан. Вставь его в $ENV_FILE и запусти: systemctl start $NAME"
 fi

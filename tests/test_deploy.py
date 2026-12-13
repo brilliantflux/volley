@@ -1,0 +1,48 @@
+"""Скрипты выкладки и юнит ссылаются на единую схему путей VPS: код /opt/volley, env /etc/volley/env, данные /var/lib/volley."""
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FILES = [ROOT / "deploy" / n for n in ("volley.service", "remote_setup.sh", "selftest.sh", "deploy.sh")] + [
+    ROOT / "scripts" / "check_rights.sh", ROOT / "README.md"]
+OLD = ("/opt/volley/.env", "/var/volley", "/var/$NAME", "$CODE/.env")
+
+
+def test_no_old_layout_left():
+    for f in FILES:
+        text = f.read_text()
+        for old in OLD:
+            assert old not in text, f"{f.name}: {old}"
+
+
+def test_unit_uses_system_scheme_paths():
+    unit = (ROOT / "deploy" / "volley.service").read_text()
+    assert "EnvironmentFile=/etc/volley/env" in unit
+    assert "ReadWritePaths=/var/lib/volley" in unit
+    assert "WorkingDirectory=/opt/volley" in unit and "ExecStart=/opt/volley/.venv/bin/python -m volley" in unit
+
+
+def test_setup_and_selftest_use_the_same_env_and_data_paths():
+    for name in ("remote_setup.sh", "selftest.sh"):
+        text = (ROOT / "deploy" / name).read_text()
+        assert "DATA=/var/lib/$NAME" in text, name
+        assert "/etc/$NAME" in text and "/env" in text, name
+
+
+def test_setup_closes_env_to_other_users_and_keeps_code_owned_by_root():
+    text = (ROOT / "deploy" / "remote_setup.sh").read_text()
+    assert "chmod 640" in text and "root:$NAME" in text           # env читает группа volley, остальным закрыт
+    assert 'chown -R "$NAME:$NAME" "$CODE"' not in text           # код принадлежит root, как на VPS
+
+
+def test_rights_script_and_readme_point_to_new_paths():
+    assert "/etc/volley/env" in (ROOT / "scripts" / "check_rights.sh").read_text()
+    assert "/var/lib/volley/state.db" in (ROOT / "scripts" / "check_rights.sh").read_text()
+    readme = (ROOT / "README.md").read_text()
+    assert "/var/lib/volley/state.db" in readme and "/etc/volley/env" in readme
+
+
+def test_shell_syntax():
+    for f in FILES:
+        if f.suffix == ".sh":
+            assert subprocess.run(["bash", "-n", str(f)]).returncode == 0, f

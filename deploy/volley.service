@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=volley
 WorkingDirectory=/opt/volley
-EnvironmentFile=/opt/volley/.env
+EnvironmentFile=/etc/volley/env
 ExecStart=/opt/volley/.venv/bin/python -m volley
 Restart=on-failure
 RestartSec=10
@@ -16,7 +16,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/volley
+ReadWritePaths=/var/lib/volley
 
 [Install]
 WantedBy=multi-user.target

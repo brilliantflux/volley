@@ -4,16 +4,16 @@
 #
 # Если токен уже вписан — только показывает состояние и ничего не трогает.
 # Если токена нет — временно ставит заведомо неверный (ожидаемый ответ 401),
-# после проверки возвращает .env как было.
+# после проверки возвращает env как было.
 set -euo pipefail
 
 NAME=volley
 CODE=/opt/$NAME
-DATA=/var/$NAME
-ENV_FILE=$CODE/.env
+DATA=/var/lib/$NAME
+ENV_FILE=/etc/$NAME/env
 
 if grep -qE '^VOLLEY_BOT_TOKEN=.+' "$ENV_FILE"; then
-    echo "== токен вписан, .env не трогаю"
+    echo "== токен вписан, env не трогаю"
     systemctl is-active "$NAME" || true
     journalctl -u "$NAME" -n 15 --no-pager
     exit 0
@@ -25,10 +25,10 @@ cp "$ENV_FILE" "$BACKUP"
 restore() {
     cp "$BACKUP" "$ENV_FILE"
     rm -f "$BACKUP"
-    chown "$NAME:$NAME" "$ENV_FILE"
-    chmod 600 "$ENV_FILE"
+    chown "root:$NAME" "$ENV_FILE"
+    chmod 640 "$ENV_FILE"
     systemctl stop "$NAME" 2>/dev/null || true
-    echo "== .env возвращён, сервис остановлен"
+    echo "== env возвращён, сервис остановлен"
 }
 trap restore EXIT
 

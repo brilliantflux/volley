@@ -4,10 +4,10 @@
 set -euo pipefail
 
 set -a
-. /opt/volley/.env
+. /etc/volley/env
 set +a
 
-CHAT=$(python3 -c "import sqlite3;print(sqlite3.connect('/var/volley/state.db').execute(\"select value from settings where key='chat_id'\").fetchone()[0])")
+CHAT=$(python3 -c "import sqlite3;print(sqlite3.connect('/var/lib/volley/state.db').execute(\"select value from settings where key='chat_id'\").fetchone()[0])")
 ME=$(curl -s "https://api.telegram.org/bot$VOLLEY_BOT_TOKEN/getMe" | python3 -c "import json,sys;print(json.load(sys.stdin)['result']['id'])")
 
 echo "== статус бота в чате $CHAT"

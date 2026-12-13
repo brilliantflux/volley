@@ -108,8 +108,8 @@ bash deploy/deploy.sh
 ```
 
 Скрипт идемпотентный: разворачивает при первом прогоне, обновляет при следующих.
-Код — `/opt/volley`, база — `/var/volley/state.db`, юнит — `volley.service`.
-Токен в `/opt/volley/.env` деплой не перезаписывает.
+Код — `/opt/volley`, база — `/var/lib/volley/state.db`, юнит — `volley.service`.
+Токен в `/etc/volley/env` (root:volley, 640) деплой не перезаписывает.
 
 ```bash
 . deploy/target.env
