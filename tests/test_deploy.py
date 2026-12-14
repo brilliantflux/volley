@@ -87,3 +87,28 @@ def test_shell_syntax():
     for f in FILES:
         if f.suffix == ".sh":
             assert subprocess.run(["bash", "-n", str(f)]).returncode == 0, f
+
+
+def _run_deploy(tmp_path, host):
+    # ssh и scp подменены заглушками: пишут свои аргументы в файл, на сервер не ходят
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    log = tmp_path / "calls.log"
+    for name in ("ssh", "scp"):
+        stub = stubs / name
+        stub.write_text(f'#!/bin/sh\necho "{name} $*" >> {log}\n')
+        stub.chmod(0o755)
+    env = {"PATH": f"{stubs}:/usr/bin:/bin", "VOLLEY_SSH_HOST": host}
+    r = subprocess.run(["bash", str(ROOT / "deploy" / "deploy.sh")], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    return log.read_text()
+
+
+def test_deploy_uses_sudo_when_not_root(tmp_path):
+    # на VPS 1 вход root закрыт: ssh-пользователь обычный, remote_setup.sh (он ставит юнит и пишет в /etc) идёт через sudo
+    assert "ssh vps-dev sudo -n bash /tmp/volley_setup.sh" in _run_deploy(tmp_path, "vps-dev")
+
+
+def test_deploy_no_sudo_when_root(tmp_path):
+    calls = _run_deploy(tmp_path, "root@1.2.3.4")
+    assert "ssh root@1.2.3.4 bash /tmp/volley_setup.sh" in calls and "sudo -n" not in calls
