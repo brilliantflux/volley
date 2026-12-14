@@ -99,7 +99,12 @@ def _run_deploy(tmp_path, host):
         stub.write_text(f'#!/bin/sh\necho "{name} $*" >> {log}\n')
         stub.chmod(0o755)
     env = {"PATH": f"{stubs}:/usr/bin:/bin", "VOLLEY_SSH_HOST": host}
-    r = subprocess.run(["bash", str(ROOT / "deploy" / "deploy.sh")], capture_output=True, text=True, env=env)
+    # копия без target.env: локальный deploy/target.env разработчика перезаписал бы VOLLEY_SSH_HOST
+    deploy = tmp_path / "deploy"
+    deploy.mkdir()
+    for name in ("deploy.sh", "remote_setup.sh"):
+        (deploy / name).write_text((ROOT / "deploy" / name).read_text())
+    r = subprocess.run(["bash", str(deploy / "deploy.sh")], capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr
     return log.read_text()
 
